@@ -1,4 +1,4 @@
-package com.example.voiceassistant.config
+   package com.example.voiceassistant.config
 import java.io.File
 import java.nio.charset.StandardCharsets
 class AtomicJsonStore(private val rootDir: File) {

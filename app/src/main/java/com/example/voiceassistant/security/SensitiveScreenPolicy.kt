@@ -1,4 +1,4 @@
-   package com.example.voiceassistant.security
+package com.example.voiceassistant.security
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.voiceassistant.config.ConfigManager
 /

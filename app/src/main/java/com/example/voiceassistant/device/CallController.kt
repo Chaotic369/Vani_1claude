@@ -3,6 +3,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 class CallController(private val context: Context) {
+fun call(phoneOrUri: String): Boolean = placeCall(phoneOrUri, directCall = true)
 fun placeCall(phoneOrUri: String, directCall: Boolean = true): Boolean {
 val cleaned = phoneOrUri.trim()
 if (cleaned.isEmpty()) return false

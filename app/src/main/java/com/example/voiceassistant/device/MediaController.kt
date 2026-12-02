@@ -4,6 +4,15 @@ import android.media.AudioManager
 import android.view.KeyEvent
 class MediaController(private val context: Context) {
 private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+fun run(actionName: String): Boolean = when (actionName.lowercase()) {
+"play_pause", "play", "pause", "toggle" -> playPause()
+"next" -> next()
+"previous", "prev" -> previous()
+"stop" -> sendKey(KeyEvent.KEYCODE_MEDIA_STOP)
+"volume_up" -> volumeUp()
+"volume_down" -> volumeDown()
+else -> false
+}
 fun sendKey(keyCode: Int): Boolean {
 return try {
 audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))

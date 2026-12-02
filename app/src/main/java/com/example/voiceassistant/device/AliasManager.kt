@@ -8,21 +8,28 @@ private val aliases: MutableMap<String, String> = linkedMapOf()
 init {
 load()
 }
-fun setAlias(spokenAlias: String, resolvedTarget: String) {
+@Synchronized
+fun add(spokenAlias: String, resolvedTarget: String) {
 val key = spokenAlias.trim().lowercase()
 if (key.isEmpty()) return
 aliases[key] = resolvedTarget.trim()
 persist()
 }
-fun removeAlias(spokenAlias: String): Boolean {
+fun setAlias(spokenAlias: String, resolvedTarget: String) = add(spokenAlias, resolvedTarget)
+@Synchronized
+fun remove(spokenAlias: String): Boolean {
 val removed = aliases.remove(spokenAlias.trim().lowercase()) != null
 if (removed) persist()
 return removed
 }
-fun resolve(spokenAlias: String): String? {
-return aliases[spokenAlias.trim().lowercase()]
-}
-fun listAliases(): Map<String, String> = aliases.toMap()
+fun removeAlias(spokenAlias: String): Boolean = remove(spokenAlias)
+@Synchronized
+fun resolve(spokenAlias: String): String? = aliases[spokenAlias.trim().lowercase()]
+@Synchronized
+fun isAlias(spokenAlias: String): Boolean = aliases.containsKey(spokenAlias.trim().lowercase())
+@Synchronized
+fun allAliases(): Map<String, String> = aliases.toMap()
+fun listAliases(): Map<String, String> = allAliases()
 private fun load() {
 if (!file.exists()) return
 try {

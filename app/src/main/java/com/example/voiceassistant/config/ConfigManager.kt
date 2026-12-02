@@ -4,6 +4,7 @@ import com.example.voiceassistant.ai.AiConfigSource
 import com.example.voiceassistant.macro.Macro
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -24,24 +25,28 @@ import java.util.concurrent.ConcurrentHashMap
    prettyPrint = true
    encodeDefaults = true
    }
-   @Volatile var global: GlobalConfig = GlobalConfig()
+   @Volatile
+   var global: GlobalConfig = GlobalConfig()
    private set
-   @Volatile override var aiProviders: AiProvidersConfig = AiProvidersConfig()
+   @Volatile
+   override var aiProviders: AiProvidersConfig = AiProvidersConfig()
    private set
-   @Volatile var commands: CommandsConfig = CommandsConfig()
+   @Volatile
+   var commands: CommandsConfig = CommandsConfig()
    private set
    private val _apps = ConcurrentHashMap<String, AppConfig>()
    val apps: Map<String, AppConfig> get() = _apps
    private val _macros = ConcurrentHashMap<String, Macro>()
    val macros: Map<String, Macro> get() = _macros
-   @Volatile private var loaded = false
+   @Volatile
+   private var loaded = false
    @Synchronized
    fun load() {
    val overridesObj = readMergedObject("config/overrides.json", "overrides.json")
    val globalObj = ConfigMerger.merge(
    readMergedObject("config/global.json", "global.json"),
-   overridesObj?.let { ov ->
-   val subset = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>()
+   overridesObj.let { ov ->
+   val subset = LinkedHashMap<String, JsonElement>()
    ov["engine"]?.let { subset["engine"] = it }
    ov["security"]?.let { subset["safety"] = it }
    if (subset.isEmpty()) null else JsonObject(subset)
@@ -53,7 +58,7 @@ import java.util.concurrent.ConcurrentHashMap
    val cmdObj = readMergedObject("config/commands.json", "commands.json")
    commands = decodeOrDefault(cmdObj, CommandsConfig())
    _apps.clear()
-   val appOverrides = overridesObj?.get("apps") as? JsonObject
+   val appOverrides = overridesObj["apps"] as? JsonObject
    val assetAppNames = runCatching { appContext.assets.list("config/apps").orEmpty().toList() }
    .getOrDefault(emptyList())
    .filter { it.endsWith(".json") }

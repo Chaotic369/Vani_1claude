@@ -1,4 +1,4 @@
-package com.example.voiceassistant.config
+   package com.example.voiceassistant.config
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 object ConfigMerger {

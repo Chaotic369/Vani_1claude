@@ -1,4 +1,4 @@
-package com.example.voiceassistant.bridge
+   package com.example.voiceassistant.bridge
 import android.graphics.Bitmap
 import android.graphics.Rect
 import com.google.mlkit.vision.common.InputImage
