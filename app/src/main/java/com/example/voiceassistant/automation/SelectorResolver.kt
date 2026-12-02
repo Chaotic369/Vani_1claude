@@ -1,154 +1,164 @@
 package com.example.voiceassistant.automation
-import android.graphics.Rect
+
 import android.view.accessibility.AccessibilityNodeInfo
+import com.example.voiceassistant.App
 import com.example.voiceassistant.bridge.OcrBridge
 import com.example.voiceassistant.bridge.ScreenCapture
-data class NodeTargetSpec(
-val idSuffix: String? = null,
-val text: String? = null,
-val textContains: String? = null,
-val desc: String? = null,
-val descContains: String? = null,
-val classIndex: String? = null,
-val treePath: String? = null,
-val x: Float? = null,
-val y: Float? = null,
-val allowOcr: Boolean = true
-)
+import com.example.voiceassistant.config.AppConfig
+import com.example.voiceassistant.config.TargetSpec
+import com.example.voiceassistant.service.AutomationAccessibilityService
+
 data class ResolvedTarget(
 val node: AccessibilityNodeInfo? = null,
 val x: Float? = null,
 val y: Float? = null,
-val stageUsed: String
+val stageUsed: String,
+val label: String = ""
 )
-class SelectorResolver(
-private val treeDumper: NodeTreeDumper,
-private val ocrBridge: OcrBridge,
-private val screenCapture: ScreenCapture,
-private val resolutionOrder: List<String> = listOf(
-"idSuffix", "text", "desc", "classIndex", "treePath", "ai", "ocr", "xy"
-)
-) {
-suspend fun resolve(root: AccessibilityNodeInfo?, spec: NodeTargetSpec): ResolvedTarget {
-val nodes = treeDumper.flatten(root)
-for (stage in resolutionOrder) {
-when (stage) {
-"idSuffix" -> {
-val targetId = spec.idSuffix?.lowercase()
-if (!targetId.isNullOrBlank()) {
-val match = nodes.firstOrNull { it.idSuffix?.lowercase() == targetId }
-if (match != null) {
-return ResolvedTarget(
-node = findNodeByBounds(root, match.bounds),
-x = match.bounds.exactCenterX(),
-y = match.bounds.exactCenterY(),
-stageUsed = "idSuffix"
-)
+
+class SelectorResolver(private val service: AutomationAccessibilityService) {
+
+```
+private val ocrBridge by lazy { OcrBridge() }
+private val screenCapture by lazy { ScreenCapture(service) }
+
+suspend fun resolve(
+    spec: TargetSpec,
+    appId: String? = null,
+    appCfg: AppConfig? = null,
+    stepName: String = ""
+): ResolvedTarget {
+    val app = App.instance
+    val order = app.configManager.global.resolutionOrder
+    val maxNodes = appCfg?.ai?.maxTreeNodes?.takeIf { it > 0 } ?: 200
+    val nodes = NodeTreeDumper.snapshot(service, maxNodes)
+
+    // Try cached healed selector first if available for this step.
+    val cachedSpec = if (stepName.isNotBlank()) appCfg?.selectorCache?.get(stepName) else null
+    if (cachedSpec != null) {
+        resolveDeterministic(nodes, cachedSpec, order)?.let { return it.copy(stageUsed = "cache:${it.stageUsed}") }
+    }
+
+    resolveDeterministic(nodes, spec, order)?.let { return it }
+
+    for (stage in order) {
+        when (stage) {
+            "ai" -> {
+                val pkg = service.currentPackage
+                val allowHeal = appCfg?.ai?.allowSelectorHealing != false
+                if (allowHeal && app.sensitiveScreenPolicy.canSendScreenToAi(pkg, isError = true)) {
+                    val healer = SelfHealer(app.aiOrchestrator, app.configManager)
+                    val healed = healer.heal(service, appId, stepName, spec)
+                    if (healed.healed && healed.spec != null) {
+                        resolveDeterministic(nodes, healed.spec, order)?.let {
+                            return it.copy(stageUsed = "ai:${it.stageUsed}")
+                        }
+                        val xy = healed.spec.xy
+                        if (xy?.x != null && xy.y != null) {
+                            return ResolvedTarget(x = xy.x, y = xy.y, stageUsed = "ai:xy", label = stepName)
+                        }
+                    }
+                }
+            }
+            "ocr" -> {
+                val query = spec.text ?: spec.textContains ?: spec.desc ?: spec.descContains
+                if (!query.isNullOrBlank()) {
+                    val bmp = screenCapture.capture()
+                    if (bmp != null) {
+                        val hit = runCatching { ocrBridge.findText(bmp, query) }.getOrNull()
+                        bmp.recycle()
+                        if (hit != null) {
+                            return ResolvedTarget(
+                                x = hit.bounds.exactCenterX(),
+                                y = hit.bounds.exactCenterY(),
+                                stageUsed = "ocr",
+                                label = hit.text
+                            )
+                        }
+                    }
+                }
+            }
+            "xy" -> {
+                val xy = spec.xy
+                if (xy != null) {
+                    val dm = service.displayMetrics()
+                    val px = xy.x ?: xy.xPct?.let { it * dm.widthPixels }
+                    val py = xy.y ?: xy.yPct?.let { it * dm.heightPixels }
+                    if (px != null && py != null) {
+                        return ResolvedTarget(x = px, y = py, stageUsed = "xy", label = stepName)
+                    }
+                }
+            }
+        }
+    }
+    return ResolvedTarget(stageUsed = "unresolved")
 }
+
+private fun resolveDeterministic(
+    nodes: List,
+    spec: TargetSpec,
+    order: List
+): ResolvedTarget? {
+    for (stage in order) {
+        val hit: DumpNode? = when (stage) {
+            "idSuffix" -> {
+                val targetId = spec.idSuffix?.trim()?.lowercase()
+                if (targetId.isNullOrEmpty()) null
+                else nodes.firstOrNull { it.idSuffix?.lowercase() == targetId }
+            }
+            "text" -> {
+                val exact = spec.text?.trim()?.lowercase()
+                val partial = spec.textContains?.trim()?.lowercase()
+                when {
+                    !exact.isNullOrEmpty() -> nodes.firstOrNull { it.text?.lowercase() == exact }
+                        ?: nodes.firstOrNull { it.text?.lowercase()?.contains(exact) == true }
+                    !partial.isNullOrEmpty() -> nodes.firstOrNull { it.text?.lowercase()?.contains(partial) == true }
+                    else -> null
+                }
+            }
+            "desc" -> {
+                val exact = spec.desc?.trim()?.lowercase()
+                val partial = spec.descContains?.trim()?.lowercase()
+                when {
+                    !exact.isNullOrEmpty() -> nodes.firstOrNull { it.desc?.lowercase() == exact }
+                        ?: nodes.firstOrNull { it.desc?.lowercase()?.contains(exact) == true }
+                    !partial.isNullOrEmpty() -> nodes.firstOrNull { it.desc?.lowercase()?.contains(partial) == true }
+                    else -> null
+                }
+            }
+            "classIndex" -> {
+                val ci = spec.classIndex?.trim()
+                if (ci.isNullOrEmpty()) null
+                else matchClassIndex(nodes, ci)
+            }
+            "treePath" -> {
+                val tp = spec.treePath?.trim()
+                if (tp.isNullOrEmpty()) null
+                else nodes.firstOrNull { it.treePath.equals(tp, ignoreCase = true) }
+            }
+            else -> null
+        }
+        if (hit != null) {
+            return ResolvedTarget(
+                node = hit.node,
+                x = hit.bounds.exactCenterX(),
+                y = hit.bounds.exactCenterY(),
+                stageUsed = stage,
+                label = hit.label
+            )
+        }
+    }
+    return null
 }
+
+private fun matchClassIndex(nodes: List, spec: String): DumpNode? {
+    val m = Regex("^(.+)\\[(\\d+)]$").matchEntire(spec) ?: return null
+    val wantClass = m.groupValues[1].substringAfterLast('.')
+    val wantIdx = m.groupValues[2].toIntOrNull() ?: return null
+    val sameClass = nodes.filter { it.className.equals(wantClass, ignoreCase = true) }
+    return sameClass.getOrNull(wantIdx)
 }
-"text" -> {
-val exact = spec.text?.trim()?.lowercase()
-val partial = spec.textContains?.trim()?.lowercase()
-val match = when {
-!exact.isNullOrBlank() -> nodes.firstOrNull { it.text?.lowercase() == exact }
-!partial.isNullOrBlank() -> nodes.firstOrNull { it.text?.lowercase()?.contains(partial) == true }
-else -> null
-}
-if (match != null) {
-return ResolvedTarget(
-node = findNodeByBounds(root, match.bounds),
-x = match.bounds.exactCenterX(),
-y = match.bounds.exactCenterY(),
-stageUsed = "text"
-)
-}
-}
-"desc" -> {
-val exact = spec.desc?.trim()?.lowercase()
-val partial = spec.descContains?.trim()?.lowercase()
-val match = when {
-!exact.isNullOrBlank() -> nodes.firstOrNull { it.desc?.lowercase() == exact }
-!partial.isNullOrBlank() -> nodes.firstOrNull { it.desc?.lowercase()?.contains(partial) == true }
-else -> null
-}
-if (match != null) {
-return ResolvedTarget(
-node = findNodeByBounds(root, match.bounds),
-x = match.bounds.exactCenterX(),
-y = match.bounds.exactCenterY(),
-stageUsed = "desc"
-)
-}
-}
-"classIndex" -> {
-val ci = spec.classIndex?.trim()
-if (!ci.isNullOrBlank()) {
-val match = nodes.firstOrNull { "{it.className}[{it.index}]".equals(ci, ignoreCase = true) }
-if (match != null) {
-return ResolvedTarget(
-node = findNodeByBounds(root, match.bounds),
-x = match.bounds.exactCenterX(),
-y = match.bounds.exactCenterY(),
-stageUsed = "classIndex"
-)
-}
-}
-}
-"treePath" -> {
-val tp = spec.treePath?.trim()
-if (!tp.isNullOrBlank()) {
-val match = nodes.firstOrNull { it.treePath.equals(tp, ignoreCase = true) }
-if (match != null) {
-return ResolvedTarget(
-node = findNodeByBounds(root, match.bounds),
-x = match.bounds.exactCenterX(),
-y = match.bounds.exactCenterY(),
-stageUsed = "treePath"
-)
-}
-}
-}
-"ocr" -> {
-val query = spec.text ?: spec.textContains ?: spec.desc ?: spec.descContains
-if (spec.allowOcr && !query.isNullOrBlank()) {
-val bitmap = screenCapture.captureScreen()
-if (bitmap != null) {
-val hit = ocrBridge.findText(bitmap, query)
-if (hit != null) {
-return ResolvedTarget(
-x = hit.bounds.exactCenterX(),
-y = hit.bounds.exactCenterY(),
-stageUsed = "ocr"
-)
-}
-}
-}
-}
-"xy" -> {
-if (spec.x != null && spec.y != null) {
-return ResolvedTarget(x = spec.x, y = spec.y, stageUsed = "xy")
-}
-}
-}
-}
-return ResolvedTarget(stageUsed = "unresolved")
-}
-private fun findNodeByBounds(root: AccessibilityNodeInfo?, bounds: Rect): AccessibilityNodeInfo? {
-if (root == null || bounds.isEmpty) return null
-val queue = ArrayDeque<AccessibilityNodeInfo>()
-queue.add(root)
-while (queue.isNotEmpty()) {
-val node = queue.removeFirst()
-val b = Rect()
-node.getBoundsInScreen(b)
-if (b == bounds && (node.isClickable || node.isEditable)) {
-return node
-}
-for (i in 0 until node.childCount) {
-node.getChild(i)?.let { queue.add(it) }
-}
-}
-return null
-}
+
+```
+
 }
