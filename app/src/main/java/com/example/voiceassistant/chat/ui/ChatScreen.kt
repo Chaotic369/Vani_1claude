@@ -1,4 +1,5 @@
 package com.example.voiceassistant.chat.ui
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.voiceassistant.chat.ChatUiState
-import com.example.voiceassistant.macro.MacroPatch
+import com.example.voiceassistant.macro.ConfigPatch
+
 @Composable
 fun ChatScreen(
 state: ChatUiState,
@@ -21,7 +23,8 @@ onStopGeneration: () -> Unit,
 onSelectProvider: (String?) -> Unit,
 onApproveConfirmation: () -> Unit,
 onCancelConfirmation: () -> Unit,
-onSaveMacroPatch: (MacroPatch) -> Unit,
+onSavePatch: (ConfigPatch) -> Unit,
+onDismissPatch: (ConfigPatch) -> Unit,
 onSpeakMessage: (String) -> Unit
 ) {
 Column(
@@ -48,10 +51,11 @@ onCancel = onCancelConfirmation,
 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
 )
 }
-state.pendingMacroPatch?.let { patch ->
+state.pendingPatch?.let { patch ->
 MacroPatchPreviewCard(
 patch = patch,
-onSave = { onSaveMacroPatch(patch) },
+onSave = { onSavePatch(patch) },
+onDismiss = { onDismissPatch(patch) },
 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
 )
 }
@@ -63,6 +67,7 @@ modifier = Modifier.fillMaxWidth()
 )
 }
 }
+
 @Composable
 private fun RowHeader(
 statusLabel: String,

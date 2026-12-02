@@ -1,4 +1,5 @@
 package com.example.voiceassistant.chat.ui
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,10 +19,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.example.voiceassistant.chat.PendingActionConfirmation
+import com.example.voiceassistant.security.ConfirmationRequest
+
 @Composable
 fun ConfirmationCard(
-confirmation: PendingActionConfirmation,
+confirmation: ConfirmationRequest,
 onApprove: () -> Unit,
 onCancel: () -> Unit,
 modifier: Modifier = Modifier
@@ -33,13 +35,13 @@ modifier = modifier
 .padding(12.dp)
 ) {
 Text(
-text = "CONFIRM HIGH-RISK ACTION (${confirmation.actionType.uppercase()})",
+text = "CONFIRM HIGH-RISK ACTION (${confirmation.risk.uppercase()})",
 style = MaterialTheme.typography.labelSmall,
 color = Color(0xFFE8A33D)
 )
 Spacer(modifier = Modifier.height(4.dp))
 Text(
-text = confirmation.description,
+text = confirmation.prompt,
 style = MaterialTheme.typography.bodyMedium,
 color = Color.White
 )
@@ -51,7 +53,10 @@ Text("Cancel", color = Color(0xFFCCCCCC))
 Spacer(modifier = Modifier.width(8.dp))
 Button(
 onClick = onApprove,
-colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00FF88), contentColor = Color.Black)
+colors = ButtonDefaults.buttonColors(
+containerColor = Color(0xFF00FF88),
+contentColor = Color.Black
+)
 ) {
 Text("Approve")
 }

@@ -1,60 +1,81 @@
 package com.example.voiceassistant.macro
-import android.graphics.Rect
+
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
+import com.example.voiceassistant.service.AutomationAccessibilityService
+import com.example.voiceassistant.service.UiEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+data class RecordedSession(
+val startedAtMs: Long,
+val endedAtMs: Long,
+val packages: List,
+val events: List
+)
+
 class MacroRecorder {
-private var recording = false
-private val recordedSteps = ArrayList<MacroStep>()
-private var stepCounter = 1
-fun startRecording() {
-recordedSteps.clear()
-stepCounter = 1
-recording = true
+private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+private var collectorJob: Job? = null
+private val recorded = ArrayList()
+private val seenPackages = LinkedHashSet()
+private var startedAtMs = 0L
+
+```
+@Volatile
+var isRecording: Boolean = false
+    private set
+
+fun start(): Boolean {
+    if (AutomationAccessibilityService.instance == null) return false
+    synchronized(recorded) {
+        recorded.clear()
+        seenPackages.clear()
+    }
+    startedAtMs = System.currentTimeMillis()
+    isRecording = true
+    collectorJob?.cancel()
+    collectorJob = scope.launch {
+        AutomationAccessibilityService.events.collect { ev ->
+            if (!isRecording) return@collect
+            if (ev.type == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                ev.type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+                ev.type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            ) {
+                synchronized(recorded) {
+                    if (recorded.size < 120) {
+                        recorded.add(ev)
+                        ev.pkg?.takeIf { it.isNotBlank() }?.let { seenPackages.add(it) }
+                    }
+                }
+            }
+        }
+    }
+    return true
 }
-fun stopRecording(): List<MacroStep> {
-recording = false
-return recordedSteps.toList()
+
+fun stop(): RecordedSession {
+    isRecording = false
+    collectorJob?.cancel()
+    collectorJob = null
+    val snapshotEvents: List<UiEvent>
+    val snapshotPkgs: List<String>
+    synchronized(recorded) {
+        snapshotEvents = recorded.toList()
+        snapshotPkgs = seenPackages.toList()
+        recorded.clear()
+        seenPackages.clear()
+    }
+    return RecordedSession(
+        startedAtMs = startedAtMs,
+        endedAtMs = System.currentTimeMillis(),
+        packages = snapshotPkgs,
+        events = snapshotEvents
+    )
 }
-fun isRecording(): Boolean = recording
-fun onAccessibilityEvent(event: AccessibilityEvent, source: AccessibilityNodeInfo?) {
-if (!recording) return
-val bounds = Rect()
-source?.getBoundsInScreen(bounds)
-val idSuffix = source?.viewIdResourceName?.substringAfterLast('/')
-val text = source?.text?.toString()?.takeIf { it.isNotBlank() }
-val desc = source?.contentDescription?.toString()?.takeIf { it.isNotBlank() }
-when (event.eventType) {
-AccessibilityEvent.TYPE_VIEW_CLICKED -> {
-recordedSteps.add(
-MacroStep(
-step = stepCounter++,
-name = "click_{text ?: desc ?: idSuffix ?: "node"}",
-action = "click",
-targetIdSuffix = idSuffix,
-targetText = text,
-targetDesc = desc,
-waitFor = "window_update",
-timeoutMs = 3000L
-)
-)
-}
-AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
-val typed = event.text?.joinToString("")?.trim().orEmpty()
-if (typed.isNotEmpty()) {
-recordedSteps.add(
-MacroStep(
-step = stepCounter++,
-name = "type_{idSuffix ?: "field"}",
-action = "type_text",
-targetIdSuffix = idSuffix,
-targetText = text,
-value = typed,
-waitFor = "none",
-timeoutMs = 2000L
-)
-)
-}
-}
-}
-}
+
+```
+
 }
